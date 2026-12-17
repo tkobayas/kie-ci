@@ -1,0 +1,48 @@
+# Test-only workflow for the "Prefetch Maven" step of .ci/actions/maven (not meant to be merged)
+name: Test maven action prefetch
+
+on:
+  push:
+    branches:
+      - test-maven-download-retry
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        maven-version: ['3.9.11', '4.0.0-rc-7']
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} / Maven ${{ matrix.maven-version }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Maven action (1st call)
+        uses: ./.ci/actions/maven
+        with:
+          java-version: 17
+          maven-version: ${{ matrix.maven-version }}
+          cache-key-prefix: test-prefetch-${{ matrix.os }}-${{ matrix.maven-version }}
+
+      - name: Maven action (2nd call, prefetch should find it in the tool cache)
+        uses: ./.ci/actions/maven
+        with:
+          java-version: 17
+          maven-version: ${{ matrix.maven-version }}
+          cache-key-prefix: test-prefetch-${{ matrix.os }}-${{ matrix.maven-version }}
+          setup-maven-settings: 'false'
+
+      - name: Check mvn comes from the tool cache
+        shell: bash
+        env:
+          V: ${{ matrix.maven-version }}
+        run: |
+          set -euo pipefail
+          echo "RUNNER_TOOL_CACHE=$RUNNER_TOOL_CACHE"
+          which mvn
+          mvn -v
+          case "$(which mvn)" in
+            *"/maven/$V/"*) echo "OK: mvn is from the tool cache" ;;
+            *) echo "NG: mvn is not from the tool cache"; exit 1 ;;
+          esac
